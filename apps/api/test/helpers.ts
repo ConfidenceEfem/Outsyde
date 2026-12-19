@@ -1,6 +1,8 @@
 import { config } from '../src/config.js';
 import { createDb } from '../src/db/client.js';
-import { events, type NewEvent } from '../src/db/schema.js';
+import type { LightMyRequestResponse } from 'fastify';
+import { hashPassword } from '../src/auth/password.js';
+import { events, sessions, users, type NewEvent } from '../src/db/schema.js';
 import { makeDedupeKey } from '../src/domain/dedupe.js';
 
 /** Tests wipe tables, so they may only ever run against a database whose name ends in _test */
@@ -46,4 +48,40 @@ export function makeEvent(overrides: Partial<NewEvent> = {}): NewEvent {
 
 export async function clearEvents(db: ReturnType<typeof connectTestDb>['db']) {
   await db.delete(events);
+}
+
+// ---- sign-in helpers ----
+
+/** The one website address the API trusts. Requests that change data must come from here. */
+export const ORIGIN = 'http://localhost:5173';
+/** Cheap hashing settings so tests stay fast. Real accounts use the strong defaults. */
+export const FAST_HASH = { N: 1024, r: 8, p: 1 };
+export const PASSWORD = 'correct-horse-battery';
+
+export async function clearAuth(db: ReturnType<typeof connectTestDb>['db']) {
+  await db.delete(sessions);
+  await db.delete(users);
+}
+
+let userCounter = 0;
+
+export async function createUser(
+  db: ReturnType<typeof connectTestDb>['db'],
+  overrides: { email?: string; password?: string; role?: 'user' | 'admin' } = {},
+) {
+  userCounter += 1;
+  const email = overrides.email ?? `person${userCounter}@example.com`;
+  const password = overrides.password ?? PASSWORD;
+  const role = overrides.role ?? 'admin';
+  const [row] = await db
+    .insert(users)
+    .values({ email, passwordHash: await hashPassword(password, FAST_HASH), role })
+    .returning();
+  return { id: row!.id, email, password, role };
+}
+
+/** The "name=value" part of the session cookie, ready to send back */
+export function cookieFrom(res: LightMyRequestResponse): string {
+  const c = res.cookies.find((x) => x.name === 'outsyde_session');
+  return c ? `${c.name}=${c.value}` : '';
 }

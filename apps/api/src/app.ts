@@ -7,8 +7,10 @@ import { ZodError } from 'zod';
 import { config } from './config.js';
 import type { Database } from './db/client.js';
 import { eventRoutes } from './routes/events.js';
+import { authRoutes } from './routes/auth.js';
+import { adminEventRoutes } from './routes/admin-events.js';
 
-export async function buildApp(options: { rateLimitMax?: number; db?: Database } = {}) {
+export async function buildApp(options: { rateLimitMax?: number; loginRateLimitMax?: number; db?: Database } = {}) {
   const app = Fastify({
     logger:
       config.NODE_ENV === 'test'
@@ -23,12 +25,20 @@ export async function buildApp(options: { rateLimitMax?: number; db?: Database }
   });
 
   await app.register(helmet);
-  await app.register(cors, { origin: config.CORS_ORIGIN, credentials: true });
+  await app.register(cors, {
+    origin: config.CORS_ORIGIN,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  });
   await app.register(cookie);
   await app.register(rateLimit, {
     max: options.rateLimitMax ?? 100,
     timeWindow: '1 minute',
   });
+
+  // Filled in by the sign-in check on routes that need it
+  app.decorateRequest('user', null);
+  app.decorateRequest('sessionId', null);
 
   app.get('/health', async () => ({ status: 'ok', service: 'outsyde-api' }));
 
@@ -55,6 +65,13 @@ export async function buildApp(options: { rateLimitMax?: number; db?: Database }
   // Registered after the handlers above, because a plugin copies the handlers that exist when it loads
   if (options.db) {
     await app.register(eventRoutes, { db: options.db, prefix: '/api/v1' });
+    await app.register(authRoutes, {
+      db: options.db,
+      origin: config.CORS_ORIGIN,
+      loginRateLimitMax: options.loginRateLimitMax ?? 10,
+      prefix: '/api/v1',
+    });
+    await app.register(adminEventRoutes, { db: options.db, origin: config.CORS_ORIGIN, prefix: '/api/v1/admin' });
   }
 
   return app;
