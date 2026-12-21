@@ -103,3 +103,44 @@ export const adminListQuery = z
     offset: z.coerce.number().int().min(0).default(0),
   })
   .strict();
+
+  
+const MAX_DAYS_AHEAD = 548; // about 18 months
+
+/**
+ * What a stranger may send when suggesting an event. Notice what is missing:
+ * they cannot choose the status, feature the event, or set the source.
+ */
+export const submissionSchema = z
+  .object({
+    title,
+    category: z.enum(CATEGORY_IDS),
+    city: z.enum(CITY_IDS),
+    area,
+    venue,
+    startsAt: dateTime,
+    ticketUrl: webUrl,
+    description: description.optional(),
+    address: address.optional(),
+    endsAt: dateTime.optional(),
+    priceMin: money.default(0),
+    priceMax: money.optional(),
+    ticketPlatform: platform.optional(),
+    flyerUrl: webUrl.optional(),
+    submitterEmail: z.string().trim().toLowerCase().pipe(z.email().max(254)),
+    consent: z.literal(true),
+    /** A hidden box that people never see. Bots fill it in. */
+    website: z.string().max(200).optional(),
+  })
+  .strict()
+  .superRefine((e, ctx) => {
+    for (const issue of orderingIssues(e)) {
+      ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message });
+    }
+    const now = Date.now();
+    if (e.startsAt.getTime() <= now) {
+      ctx.addIssue({ code: 'custom', path: ['startsAt'], message: 'The event must be in the future' });
+    } else if (e.startsAt.getTime() > now + MAX_DAYS_AHEAD * 24 * 60 * 60 * 1000) {
+      ctx.addIssue({ code: 'custom', path: ['startsAt'], message: 'That is too far ahead' });
+    }
+  });

@@ -62,3 +62,34 @@ export function stampParts(iso: string): { day: string; month: string } {
   const p = parts(iso);
   return { day: p.day ?? '', month: p.month ?? '' };
 }
+
+
+const inputFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TZ,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** An ISO time shown as Nigerian time in a datetime-local box: "2026-12-20T20:00" */
+export function isoToLagosInput(iso: string): string {
+  const p = Object.fromEntries(inputFmt.formatToParts(new Date(iso)).map((x) => [x.type, x.value])) as Record<string, string>;
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+const INPUT_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+/** True for a real date and time typed in a datetime-local box */
+export function isValidLagosInput(value: string): boolean {
+  if (!INPUT_SHAPE.test(value)) return false;
+  const date = new Date(`${value}:00+01:00`);
+  return !Number.isNaN(date.getTime()) && isoToLagosInput(date.toISOString()) === value;
+}
+
+/** A datetime-local value is read as Nigerian time (always UTC+1) and sent with that offset */
+export function lagosInputToIso(value: string): string {
+  return `${value}:00+01:00`;
+}

@@ -9,8 +9,15 @@ import type { Database } from './db/client.js';
 import { eventRoutes } from './routes/events.js';
 import { authRoutes } from './routes/auth.js';
 import { adminEventRoutes } from './routes/admin-events.js';
+import { submissionRoutes } from './routes/submissions.js';
 
-export async function buildApp(options: { rateLimitMax?: number; loginRateLimitMax?: number; db?: Database } = {}) {
+export async function buildApp(options: {
+    rateLimitMax?: number;
+    loginRateLimitMax?: number;
+    submissionRateLimitMax?: number;
+    maxWaitingSubmissions?: number;
+    db?: Database;
+  } = {}) {
   const app = Fastify({
     logger:
       config.NODE_ENV === 'test'
@@ -69,6 +76,13 @@ export async function buildApp(options: { rateLimitMax?: number; loginRateLimitM
       db: options.db,
       origin: config.CORS_ORIGIN,
       loginRateLimitMax: options.loginRateLimitMax ?? 10,
+      prefix: '/api/v1',
+    });
+    await app.register(submissionRoutes, {
+      db: options.db,
+      origin: config.CORS_ORIGIN,
+      rateLimitMax: options.submissionRateLimitMax ?? 5,
+      maxWaiting: options.maxWaitingSubmissions ?? 1000,
       prefix: '/api/v1',
     });
     await app.register(adminEventRoutes, { db: options.db, origin: config.CORS_ORIGIN, prefix: '/api/v1/admin' });

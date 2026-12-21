@@ -142,9 +142,12 @@ export function EventsBrowser({ state, onRetry, now: nowProp }: Props) {
       </main>
 
       <footer className="border-t border-line">
-        <p className="mx-auto max-w-7xl px-4 py-8 text-sm text-muted">
-          OutSyde is in development. The events shown here are sample listings.
-        </p>
+                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-8 text-sm text-muted">
+          <p>OutSyde is in development. The events shown here are sample listings.</p>
+          <a href="/submit" className="font-semibold text-chalk underline underline-offset-4">
+            Submit your event
+          </a>
+        </div>
       </footer>
     </div>
   );

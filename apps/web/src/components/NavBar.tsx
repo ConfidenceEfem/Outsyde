@@ -53,7 +53,10 @@ export function NavBar({ query, onQuery, city, onCity }: Props) {
           </div>
         </div>
 
-        <div className="order-2 ml-auto sm:order-3 sm:ml-0">
+               <div className="order-2 ml-auto flex items-center gap-4 sm:order-3 sm:ml-0">
+          <a href="/submit" className="hidden text-sm font-semibold text-chalk hover:text-danfo sm:inline">
+            Submit an event
+          </a>
           <Select
             label="City"
             value={city}

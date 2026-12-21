@@ -98,4 +98,11 @@ describe('EventsBrowser', () => {
     expect(screen.getByText('No events are listed yet')).toBeInTheDocument();
     expect(screen.queryByText('No events match these filters')).not.toBeInTheDocument();
   });
+  
+  it('invites organizers to submit their event, from the top bar and the footer', () => {
+    setup();
+    const links = screen.getAllByRole('link', { name: /Submit (an|your) event/ });
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toHaveAttribute('href', '/submit');
+  });
 });

@@ -42,6 +42,7 @@ export const events = pgTable(
     ticketPlatform: text('ticket_platform'),
     flyerUrl: text('flyer_url'),
     featured: boolean('featured').notNull().default(false),
+    submitterEmail: text('submitter_email'),
     status: eventStatusEnum('status').notNull().default('pending'),
     source: eventSourceEnum('source').notNull().default('manual'),
     /** Stops the same event being added twice: title + day + venue, normalized */

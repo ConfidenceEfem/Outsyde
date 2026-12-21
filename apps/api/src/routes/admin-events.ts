@@ -1,13 +1,33 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, count, desc, eq, ilike, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { authenticate, originGuard, requireRole } from '../auth/guards.js';
 import type { Database } from '../db/client.js';
 import { events, type EventRow, type NewEvent } from '../db/schema.js';
 import { makeDedupeKey } from '../domain/dedupe.js';
+import { MAX_IMPORT_ROWS, canonicalizeRow, normalizeRow } from '../domain/csv-import.js';
+import { DEFAULT_EVENT_LENGTH_MS } from '../domain/constants.js';
 import { adminListQuery, createEventSchema, orderingIssues, patchEventSchema } from '../domain/event-input.js';
 
 const idParams = z.object({ id: z.string().uuid() }).strict();
+
+const importBody = z
+  .object({
+    rows: z.array(z.record(z.string().max(100), z.string().max(5000))).min(1).max(MAX_IMPORT_ROWS),
+    /** true: only check the rows and report. false: save the good ones. */
+    dryRun: z.boolean().default(true),
+    /** true: imported events go live straight away. false: they wait for approval. */
+    publish: z.boolean().default(true),
+  })
+  .strict();
+
+type RowStatus = 'ready' | 'duplicate' | 'past' | 'invalid';
+interface RowResult {
+  row: number;
+  status: RowStatus;
+  title?: string;
+  errors?: string[];
+}
 
 function isUniqueViolation(err: unknown): boolean {
   const e = err as { code?: string; cause?: { code?: string } } | null;
@@ -54,6 +74,104 @@ export async function adminEventRoutes(app: FastifyInstance, opts: { db: Databas
       db.select({ n: count() }).from(events).where(where),
     ]);
     return { events: rows.map(toAdminEvent), total: total?.n ?? 0 };
+  });
+
+  /**
+   * Checks (dryRun) or saves a spreadsheet of events. Nothing is saved unless every
+   * saved row passed the same rules as the add form, and duplicates are skipped.
+   */
+  app.post('/events/import', async (req) => {
+    const body = importBody.parse(req.body);
+    const now = Date.now();
+
+    const results: RowResult[] = body.rows.map((_, i) => ({ row: i + 1, status: 'invalid' }));
+    const candidates: { index: number; key: string; event: ReturnType<typeof normalizeRow> & { ok: true } }[] = [];
+    const firstSeen = new Set<string>();
+
+    body.rows.forEach((raw, i) => {
+      const result = results[i]!;
+      result.title = canonicalizeRow(raw).title;
+      const outcome = normalizeRow(raw);
+      if (!outcome.ok) {
+        result.errors = outcome.errors;
+        return;
+      }
+      const e = outcome.event;
+      const end = (e.endsAt ?? new Date(e.startsAt.getTime() + DEFAULT_EVENT_LENGTH_MS)).getTime();
+      if (end < now) {
+        result.status = 'past';
+        return;
+      }
+      const key = makeDedupeKey({ title: e.title, startsAt: e.startsAt, venue: e.venue });
+      if (firstSeen.has(key)) {
+        result.status = 'duplicate';
+        return;
+      }
+      firstSeen.add(key);
+      result.status = 'ready';
+      candidates.push({ index: i, key, event: outcome });
+    });
+
+    // already in the database?
+    if (candidates.length > 0) {
+      const existing = await db
+        .select({ key: events.dedupeKey })
+        .from(events)
+        .where(inArray(events.dedupeKey, candidates.map((c) => c.key)));
+      const taken = new Set(existing.map((r) => r.key));
+      for (const c of candidates) if (taken.has(c.key)) results[c.index]!.status = 'duplicate';
+    }
+
+    let inserted: number | undefined;
+    if (!body.dryRun) {
+      const toSave = candidates.filter((c) => results[c.index]!.status === 'ready');
+      const saved = toSave.length
+        ? await db
+            .insert(events)
+            .values(
+              toSave.map(({ key, event: { event: e } }) => ({
+                title: e.title,
+                category: e.category,
+                city: e.city,
+                area: e.area,
+                venue: e.venue,
+                startsAt: e.startsAt,
+                endsAt: e.endsAt ?? null,
+                ticketUrl: e.ticketUrl,
+                description: e.description || null,
+                address: e.address || null,
+                priceMin: e.priceMin,
+                priceMax: e.priceMax ?? null,
+                ticketPlatform: e.ticketPlatform || null,
+                flyerUrl: e.flyerUrl ?? null,
+                featured: e.featured,
+                status: body.publish ? ('approved' as const) : ('pending' as const),
+                source: 'csv' as const,
+                dedupeKey: key,
+              })),
+            )
+            .onConflictDoNothing({ target: events.dedupeKey })
+            .returning({ key: events.dedupeKey })
+        : [];
+      const savedKeys = new Set(saved.map((r) => r.key));
+      for (const c of toSave) if (!savedKeys.has(c.key)) results[c.index]!.status = 'duplicate'; // lost a race
+      inserted = saved.length;
+      req.log.info({ admin: req.user!.id, total: body.rows.length, inserted }, 'events imported');
+    }
+
+    const count = (s: RowStatus) => results.filter((r) => r.status === s).length;
+    return {
+      dryRun: body.dryRun,
+      summary: {
+        total: results.length,
+        ready: count('ready'),
+        duplicate: count('duplicate'),
+        past: count('past'),
+        invalid: count('invalid'),
+        ...(inserted !== undefined ? { inserted } : {}),
+      },
+      rows: results,
+    };
   });
 
   app.get('/events/:id', async (req, reply) => {
@@ -144,4 +262,4 @@ export async function adminEventRoutes(app: FastifyInstance, opts: { db: Databas
     req.log.info({ admin: req.user!.id, eventId: id }, 'event deleted');
     return reply.code(204).send();
   });
-};
+}

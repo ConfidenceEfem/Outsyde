@@ -45,3 +45,28 @@ describe('formatting', () => {
     expect(stampParts('2027-01-05T18:00:00+01:00')).toEqual({ day: '5', month: 'Jan' });
   });
 });
+
+
+describe('form date helpers', () => {
+  it('shows an instant as Nigerian time for a datetime box', async () => {
+    const { isoToLagosInput } = await import('./dates');
+    expect(isoToLagosInput('2026-12-19T18:00:00.000Z')).toBe('2026-12-19T19:00');
+    expect(isoToLagosInput('2026-12-19T23:30:00.000Z')).toBe('2026-12-20T00:30');
+    expect(isoToLagosInput('2026-12-20T20:00:00+01:00')).toBe('2026-12-20T20:00');
+  });
+
+  it('reads what was typed as Nigerian time', async () => {
+    const { lagosInputToIso, isoToLagosInput } = await import('./dates');
+    expect(lagosInputToIso('2026-12-20T20:00')).toBe('2026-12-20T20:00:00+01:00');
+    const back = isoToLagosInput(new Date(lagosInputToIso('2026-12-20T20:00')).toISOString());
+    expect(back).toBe('2026-12-20T20:00');
+  });
+
+  it('accepts only real dates and times', async () => {
+    const { isValidLagosInput } = await import('./dates');
+    expect(isValidLagosInput('2026-12-20T20:00')).toBe(true);
+    for (const bad of ['', 'tomorrow', '2026-12-20', '2026-12-20 20:00', '2026-13-20T20:00', '2026-02-30T20:00', '2026-12-20T25:00']) {
+      expect(isValidLagosInput(bad), bad).toBe(false);
+    }
+  });
+});
