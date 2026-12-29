@@ -60,12 +60,21 @@ describe('Rate limiting', () => {
 
     const statuses: number[] = [];
     for (let i = 0; i < 7; i++) {
-      const res = await app.inject({ method: 'GET', url: '/health' });
+      const res = await app.inject({ method: 'GET', url: '/api/v1/anything' });
       statuses.push(res.statusCode);
     }
 
-    expect(statuses.slice(0, 5).every((s) => s === 200)).toBe(true);
+    expect(statuses.slice(0, 5).every((s) => s === 404)).toBe(true);
     expect(statuses).toContain(429);
+    await app.close();
+  });
+
+  it('never blocks the health check, so monitoring keeps working', async () => {
+    const app = await buildApp({ rateLimitMax: 2 });
+    await app.ready();
+    for (let i = 0; i < 6; i++) {
+      expect((await app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);
+    }
     await app.close();
   });
 });

@@ -60,7 +60,11 @@ export async function adminEventRoutes(app: FastifyInstance, opts: { db: Databas
     reply.header('Cache-Control', 'no-store');
   });
 
+
+  app.get('/whoami', async (req) => ({ ip: req.ip, ips: req.ips ?? [] }));
+
   app.get('/events', async (req) => {
+
     const q = adminListQuery.parse(req.query);
     const where = and(
       q.status ? eq(events.status, q.status) : undefined,

@@ -185,4 +185,10 @@ describe('SubmitEventPage', () => {
     await screen.findByRole('heading', { name: 'Thank you' });
     expect(posts).toBe(1);
   });
+  
+  it('links to the privacy policy next to the consent box', async () => {
+    mockApi({});
+    renderAt('/submit');
+    expect(await screen.findByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
+  });
 });

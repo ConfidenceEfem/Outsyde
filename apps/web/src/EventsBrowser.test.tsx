@@ -105,4 +105,14 @@ describe('EventsBrowser', () => {
     expect(links).toHaveLength(2);
     for (const link of links) expect(link).toHaveAttribute('href', '/submit');
   });
+  
+  it('has a footer with privacy and terms links, and no development notice', () => {
+    setup();
+    const footer = within(screen.getByRole('navigation', { name: 'Footer' }));
+    expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
+    expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+    expect(screen.queryByText(/sample listings/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/in development/)).not.toBeInTheDocument();
+    expect(screen.getByText(/check with them before you go/i)).toBeInTheDocument();
+  });
 });

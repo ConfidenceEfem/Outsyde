@@ -8,6 +8,7 @@ import { EventFormPage } from './admin/pages/EventFormPage';
 import { EventsAdminPage } from './admin/pages/EventsAdminPage';
 import { ImportPage } from './admin/pages/ImportPage';
 import { LoginPage } from './admin/pages/LoginPage';
+import { PrivacyPage, TermsPage } from './pages/LegalPages';
 import { NotFound } from './pages/NotFound';
 import { SubmitEventPage } from './pages/SubmitEventPage';
 
@@ -20,6 +21,8 @@ export function Root() {
     <Routes>
       <Route path="/" element={<App />} />
       <Route path="/submit" element={<SubmitEventPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
       <Route
         path="/admin"
         element={

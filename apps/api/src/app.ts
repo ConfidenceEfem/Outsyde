@@ -3,6 +3,7 @@ import helmet from '@fastify/helmet';
 import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
+import { sql } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import { config } from './config.js';
 import type { Database } from './db/client.js';
@@ -16,8 +17,11 @@ export async function buildApp(options: {
     loginRateLimitMax?: number;
     submissionRateLimitMax?: number;
     maxWaitingSubmissions?: number;
+    /** Overrides how many proxies to trust. Normally set with TRUST_PROXY_HOPS. */
+    trustProxyHops?: number;
     db?: Database;
   } = {}) {
+  const hops = options.trustProxyHops ?? (config.NODE_ENV === 'production' ? config.TRUST_PROXY_HOPS : 0);
   const app = Fastify({
     logger:
       config.NODE_ENV === 'test'
@@ -28,7 +32,10 @@ export async function buildApp(options: {
             redact: ['req.headers.authorization', 'req.headers.cookie'],
           },
     bodyLimit: 1_000_000, // 1 MB max JSON body
-    trustProxy: config.NODE_ENV === 'production',
+    // Trust only as many proxies as really sit in front of us (hop 0 is the server directly
+    // connected to us). Trusting more lets anyone fake their address with a header and slip past
+    // the rate limits. Trusting fewer makes every visitor look like the hosting proxy.
+    trustProxy: hops > 0 ? (_address: string, hop: number) => hop < hops : false,
   });
 
   await app.register(helmet);
@@ -47,9 +54,25 @@ export async function buildApp(options: {
   app.decorateRequest('user', null);
   app.decorateRequest('sessionId', null);
 
-  app.get('/health', async () => ({ status: 'ok', service: 'outsyde-api' }));
+  // Monitoring and the hosting platform check these often, so they are never rate limited
+  const noLimit = { config: { rateLimit: false as const } };
 
-  app.setNotFoundHandler((_req, reply) => {
+  /** Is the server running? */
+  app.get('/health', noLimit, async () => ({ status: 'ok', service: 'outsyde-api' }));
+
+  /** Is the server running AND able to reach its database? Gives no details to outsiders. */
+  app.get('/health/ready', noLimit, async (_req, reply) => {
+    if (!options.db) return { status: 'ok' };
+    try {
+      await options.db.execute(sql`select 1`);
+      return { status: 'ok' };
+    } catch {
+      return reply.code(503).send({ status: 'unavailable' });
+    }
+  });
+
+  // Made-up addresses count towards the rate limit too, so scanners cannot probe without limit
+  app.setNotFoundHandler({ preHandler: app.rateLimit() }, (_req, reply) => {
     reply.code(404).send({ error: 'Not found' });
   });
 

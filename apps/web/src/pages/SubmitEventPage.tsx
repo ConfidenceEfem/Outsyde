@@ -175,6 +175,13 @@ export function SubmitEventPage() {
                     {errors.consent}
                   </p>
                 )}
+                                <p className="mt-2 text-sm text-muted">
+                  See how we use your details in our{' '}
+                  <Link to="/privacy" className="font-semibold text-chalk underline underline-offset-4">
+                    Privacy Policy
+                  </Link>
+                  .
+                </p>
               </div>
 
               <div className="flex items-center gap-3">
